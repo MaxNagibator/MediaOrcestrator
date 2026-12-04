@@ -521,7 +521,10 @@ file static class Program
                 sp.GetRequiredService<ILogger<ToolManager>>()));
 
         services.AddSingleton<IToolPathProvider>(sp => sp.GetRequiredService<ToolManager>());
-        services.AddSingleton<VideoTranscoder>();
+        services.AddSingleton(sp => new VideoTranscoder(
+            sp.GetRequiredService<IToolPathProvider>(),
+            sp.GetRequiredService<ILogger<VideoTranscoder>>(),
+            sp.GetRequiredService<SettingsManager>().GetFfmpegCpuLimitPercent));
         services.AddSingleton<AppUpdateManager>(sp =>
         {
             var settingsManager = sp.GetRequiredService<SettingsManager>();

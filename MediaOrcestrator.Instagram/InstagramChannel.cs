@@ -4,10 +4,14 @@ using System.Runtime.CompilerServices;
 
 namespace MediaOrcestrator.Instagram;
 
-public sealed class InstagramChannel(InstagramService service, ILogger<InstagramChannel> logger)
+public sealed class InstagramChannel(
+    InstagramService service,
+    VideoTranscoder videoTranscoder,
+    ILogger<InstagramChannel> logger)
     : ISourceType, IAuthenticatable
 {
     private const string DefaultApiVersion = "v27.0";
+    private const long MaxReelSizeBytes = 1_000_000_000;
 
     public string Name => "Instagram";
     public SyncDirection ChannelType => SyncDirection.OnlyUpload;
@@ -68,6 +72,8 @@ public sealed class InstagramChannel(InstagramService service, ILogger<Instagram
 
         try
         {
+            await ValidateReelAsync(media.TempDataPath, cancellationToken);
+
             var caption = BuildCaption(media);
             var uploadProgress = progress is null
                 ? null
@@ -93,6 +99,30 @@ public sealed class InstagramChannel(InstagramService service, ILogger<Instagram
         {
             logger.LogError(ex, "Не удалось опубликовать Reel в Instagram");
             return new() { Status = MediaStatusHelper.GetById(MediaStatus.Error), Message = ex.Message };
+        }
+    }
+
+    private async Task ValidateReelAsync(string filePath, CancellationToken cancellationToken)
+    {
+        var fileSize = new FileInfo(filePath).Length;
+        if (fileSize == 0 || fileSize > MaxReelSizeBytes)
+        {
+            throw new NonRetriableException(
+                $"Instagram Reel должен быть непустым и весить не более 1 ГБ. Размер файла — {fileSize:N0} байт.");
+        }
+
+        var duration = await videoTranscoder.GetVideoDurationAsync(filePath, cancellationToken);
+        if (duration < TimeSpan.FromSeconds(3) || duration > TimeSpan.FromMinutes(15))
+        {
+            throw new NonRetriableException(
+                $"Instagram Reel должен длиться от 3 секунд до 15 минут. Длительность файла — {duration.TotalSeconds:N2} с.");
+        }
+
+        var codec = await videoTranscoder.GetVideoCodecAsync(filePath, cancellationToken);
+        if (codec is not ("h264" or "hevc"))
+        {
+            throw new NonRetriableException(
+                $"Для Instagram Reel нужна видеодорожка H.264 или HEVC. Кодек файла — {codec ?? "не определён"}.");
         }
     }
 

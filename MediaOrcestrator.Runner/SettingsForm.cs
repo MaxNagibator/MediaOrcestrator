@@ -32,6 +32,8 @@ public sealed partial class SettingsForm : Form
         uiTempPathTextBox.Text = _originalValues[TempPathKey] ?? "";
         uiStatePathTextBox.Text = _originalValues[StatePathKey] ?? "";
         uiGridUploadIntervalNumeric.Value = settingsManager.GetUploadIntervalMinutes();
+        uiFfmpegCpuLimitNumeric.Value = settingsManager.GetFfmpegCpuLimitPercent();
+        _originalValues[SettingsManager.FfmpegCpuLimitPercentKey] = uiFfmpegCpuLimitNumeric.Value.ToString();
     }
 
     private void uiPluginPathBrowseButton_Click(object sender, EventArgs e)
@@ -150,6 +152,7 @@ public sealed partial class SettingsForm : Form
         PersistIfChanged(TempPathKey, temp);
         PersistIfChanged(StatePathKey, state);
         PersistIfChanged(SettingsManager.UploadIntervalMinutesKey, decimal.ToInt32(uiGridUploadIntervalNumeric.Value).ToString());
+        PersistIfChanged(SettingsManager.FfmpegCpuLimitPercentKey, uiFfmpegCpuLimitNumeric.Value.ToString());
         return true;
     }
 

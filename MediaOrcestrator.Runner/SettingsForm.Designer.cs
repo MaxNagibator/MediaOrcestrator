@@ -29,6 +29,9 @@ sealed partial class SettingsForm
         uiStatePathBrowseButton = new Button();
         uiRestartHintLabel = new Label();
         uiUploadsGroupBox = new GroupBox();
+        uiFfmpegGroupBox = new GroupBox();
+        uiFfmpegCpuLimitLabel = new Label();
+        uiFfmpegCpuLimitNumeric = new NumericUpDown();
         uiGridUploadIntervalLabel = new Label();
         uiGridUploadIntervalNumeric = new NumericUpDown();
         uiGridUploadIntervalHintLabel = new Label();
@@ -215,32 +218,49 @@ sealed partial class SettingsForm
         uiGridUploadIntervalHintLabel.TabIndex = 2;
         uiGridUploadIntervalHintLabel.Text = "0 — без задержки. Применяется в главном гриде и дереве синхронизации.";
         // 
+        // uiFfmpegGroupBox
+        //
+        uiFfmpegGroupBox.Controls.Add(uiFfmpegCpuLimitLabel);
+        uiFfmpegGroupBox.Controls.Add(uiFfmpegCpuLimitNumeric);
+        uiFfmpegGroupBox.Location = new Point(12, 292);
+        uiFfmpegGroupBox.Size = new Size(596, 66);
+        uiFfmpegGroupBox.Text = "Приоритизация FFmpeg";
+        uiFfmpegGroupBox.TabIndex = 3;
+        uiFfmpegGroupBox.TabStop = false;
+        uiFfmpegCpuLimitLabel.AutoSize = true;
+        uiFfmpegCpuLimitLabel.Location = new Point(10, 27);
+        uiFfmpegCpuLimitLabel.Text = "Лимит CPU на конвертацию, % (0 — без ограничения)";
+        uiFfmpegCpuLimitNumeric.Location = new Point(385, 24);
+        uiFfmpegCpuLimitNumeric.Size = new Size(70, 23);
+        uiFfmpegCpuLimitNumeric.TabIndex = 1;
+        uiFfmpegCpuLimitNumeric.TextAlign = HorizontalAlignment.Right;
+        //
         // uiSaveAndRestartButton
         // 
-        uiSaveAndRestartButton.Location = new Point(12, 301);
+        uiSaveAndRestartButton.Location = new Point(12, 373);
         uiSaveAndRestartButton.Name = "uiSaveAndRestartButton";
         uiSaveAndRestartButton.Size = new Size(220, 30);
-        uiSaveAndRestartButton.TabIndex = 2;
+        uiSaveAndRestartButton.TabIndex = 4;
         uiSaveAndRestartButton.Text = "Сохранить и перезапустить";
         uiSaveAndRestartButton.UseVisualStyleBackColor = true;
         uiSaveAndRestartButton.Click += uiSaveAndRestartButton_Click;
         // 
         // uiSaveButton
         // 
-        uiSaveButton.Location = new Point(238, 301);
+        uiSaveButton.Location = new Point(238, 373);
         uiSaveButton.Name = "uiSaveButton";
         uiSaveButton.Size = new Size(130, 30);
-        uiSaveButton.TabIndex = 3;
+        uiSaveButton.TabIndex = 5;
         uiSaveButton.Text = "Сохранить";
         uiSaveButton.UseVisualStyleBackColor = true;
         uiSaveButton.Click += uiSaveButton_Click;
         // 
         // uiCancelButton
         // 
-        uiCancelButton.Location = new Point(500, 301);
+        uiCancelButton.Location = new Point(500, 373);
         uiCancelButton.Name = "uiCancelButton";
         uiCancelButton.Size = new Size(108, 30);
-        uiCancelButton.TabIndex = 4;
+        uiCancelButton.TabIndex = 6;
         uiCancelButton.Text = "Отмена";
         uiCancelButton.UseVisualStyleBackColor = true;
         uiCancelButton.Click += uiCancelButton_Click;
@@ -250,10 +270,11 @@ sealed partial class SettingsForm
         AutoScaleDimensions = new SizeF(7F, 15F);
         AutoScaleMode = AutoScaleMode.Font;
         CancelButton = uiCancelButton;
-        ClientSize = new Size(618, 339);
+        ClientSize = new Size(618, 411);
         Controls.Add(uiPathsGroupBox);
         Controls.Add(uiRestartHintLabel);
         Controls.Add(uiUploadsGroupBox);
+        Controls.Add(uiFfmpegGroupBox);
         Controls.Add(uiSaveAndRestartButton);
         Controls.Add(uiSaveButton);
         Controls.Add(uiCancelButton);
@@ -271,6 +292,9 @@ sealed partial class SettingsForm
         ResumeLayout(false);
     }
 
+    private GroupBox uiFfmpegGroupBox;
+    private Label uiFfmpegCpuLimitLabel;
+    private NumericUpDown uiFfmpegCpuLimitNumeric;
     private GroupBox uiPathsGroupBox;
     private Label uiPluginPathLabel;
     private TextBox uiPluginPathTextBox;

@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 namespace MediaOrcestrator.Modules;
 
 // TODO: Более красиво обыграть для общего ffmpeg
-public sealed partial class VideoTranscoder(IToolPathProvider toolPathProvider, ILogger<VideoTranscoder> logger)
+public sealed partial class VideoTranscoder(IToolPathProvider toolPathProvider, ILogger<VideoTranscoder> logger, Func<int>? getCpuLimitPercent = null)
 {
     private string? _h264Encoder;
 
@@ -270,6 +270,34 @@ public sealed partial class VideoTranscoder(IToolPathProvider toolPathProvider, 
         }
     }
 
+    private Microsoft.Win32.SafeHandles.SafeFileHandle? ApplyCpuLimit(Process process)
+    {
+        var percent = getCpuLimitPercent?.Invoke() ?? 0;
+        if (!OperatingSystem.IsWindows() || percent <= 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            process.PriorityClass = ProcessPriorityClass.BelowNormal;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            logger.LogWarning(ex, "Не удалось снизить приоритет FFmpeg");
+        }
+
+        try
+        {
+            return WindowsProcessCpuLimit.Apply(process, Math.Min(percent, 100));
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            logger.LogWarning(ex, "Не удалось установить лимит CPU для FFmpeg ({Percent}%)", percent);
+            return null;
+        }
+    }
+
     private async Task<bool> RunFfmpegAsync(
         string ffmpegArguments,
         string inputPath,
@@ -305,6 +333,7 @@ public sealed partial class VideoTranscoder(IToolPathProvider toolPathProvider, 
                 return false;
             }
 
+            using var cpuLimit = ApplyCpuLimit(process);
             await using (cancellationToken.Register(ForceStop))
             {
                 var totalSeconds = totalDuration.TotalSeconds;
