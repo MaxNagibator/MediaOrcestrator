@@ -23,6 +23,45 @@ public sealed class InstagramService(HttpClient httpClient, IOptions<InstagramOp
             : instagramUserId;
     }
 
+    internal async Task<Uri> UploadCoverAsync(
+        string uploadUrl, string key, string filePath, CancellationToken cancellationToken)
+    {
+        if (!Uri.TryCreate(uploadUrl, UriKind.Absolute, out var endpoint) ||
+            endpoint.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(endpoint.UserInfo))
+        {
+            throw new InvalidOperationException("Укажите HTTPS-адрес загрузки File Drop.");
+        }
+
+        if (Path.GetExtension(filePath).ToLowerInvariant() is not (".jpg" or ".jpeg"))
+            throw new InvalidOperationException("Обложка Reel должна быть в формате JPEG.");
+
+        await using var stream = File.OpenRead(filePath);
+        using var form = new MultipartFormDataContent();
+        var image = new StreamContent(stream);
+        image.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+        form.Add(image, "file", Path.GetFileName(filePath));
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = form };
+        request.Headers.Add("X-Auth-Header", key);
+        using var response = await httpClient.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException($"File Drop не принял обложку (HTTP {(int)response.StatusCode}).");
+
+        using var json = await JsonDocument.ParseAsync(
+            await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+        if (!json.RootElement.TryGetProperty("publicUrl", out var value) ||
+            value.ValueKind != JsonValueKind.String ||
+            string.IsNullOrWhiteSpace(value.GetString()) ||
+            !Uri.TryCreate(endpoint, value.GetString(), out var publicUrl) ||
+            publicUrl.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(publicUrl.UserInfo))
+        {
+            throw new InvalidOperationException("File Drop не вернул публичную HTTPS-ссылку на обложку.");
+        }
+
+        return publicUrl;
+    }
+
+
     public async Task<string> PublishReelAsync(
         string apiVersion,
         string instagramUserId,
@@ -31,10 +70,10 @@ public sealed class InstagramService(HttpClient httpClient, IOptions<InstagramOp
         string caption,
         bool shareToFeed,
         IProgress<double>? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Uri? coverUrl = null)
     {
         var containerId = await CreateContainerAsync(
-            apiVersion, instagramUserId, accessToken, caption, shareToFeed, cancellationToken);
+            apiVersion, instagramUserId, accessToken, caption, shareToFeed, coverUrl, cancellationToken);
 
         await UploadFileAsync(apiVersion, containerId, accessToken, filePath, progress, cancellationToken);
         await WaitUntilReadyAsync(apiVersion, containerId, accessToken, cancellationToken);
@@ -47,16 +86,21 @@ public sealed class InstagramService(HttpClient httpClient, IOptions<InstagramOp
         string accessToken,
         string caption,
         bool shareToFeed,
+        Uri? coverUrl,
         CancellationToken cancellationToken)
     {
-        using var content = new FormUrlEncodedContent(new Dictionary<string, string>
+        var fields = new Dictionary<string, string>
         {
             ["media_type"] = "REELS",
             ["upload_type"] = "resumable",
             ["caption"] = caption,
             ["share_to_feed"] = shareToFeed ? "true" : "false",
             ["access_token"] = accessToken,
-        });
+        };
+        if (coverUrl != null)
+            fields["cover_url"] = coverUrl.AbsoluteUri;
+
+        using var content = new FormUrlEncodedContent(fields);
         var uri = $"https://graph.facebook.com/{apiVersion}/{Uri.EscapeDataString(instagramUserId)}/media";
         using var response = await httpClient.PostAsync(uri, content, cancellationToken);
         using var json = await ReadJsonAsync(response, cancellationToken);

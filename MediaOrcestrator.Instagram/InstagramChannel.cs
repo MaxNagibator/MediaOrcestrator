@@ -50,6 +50,20 @@ public sealed class InstagramChannel(InstagramService service, ILogger<Instagram
             IsRequired = true,
             DefaultValue = DefaultApiVersion,
         },
+        new()
+        {
+            Key = "file_drop_url",
+            Title = "Адрес File Drop для обложек",
+            DefaultValue = "https://money-api.bob217.ru/file-drop",
+        },
+        new()
+        {
+            Key = "file_drop_key",
+            Title = "Ключ File Drop",
+            Description = "Заполните, чтобы отправлять обложки Reels. Файл будет доступен по публичной ссылке.",
+            Type = SettingType.Secret,
+        },
+
     ];
 
     public Uri? GetExternalUri(string externalId, Dictionary<string, string> settings)
@@ -72,6 +86,17 @@ public sealed class InstagramChannel(InstagramService service, ILogger<Instagram
             var uploadProgress = progress is null
                 ? null
                 : new Progress<double>(value => progress.Report(new UploadProgress(value * 100)));
+            Uri? coverUrl = null;
+            var fileDropKey = settings.GetValueOrDefault("file_drop_key");
+            if (!string.IsNullOrWhiteSpace(fileDropKey) && !string.IsNullOrWhiteSpace(media.TempPreviewPath))
+            {
+                var fileDropUrl = settings.GetValueOrDefault("file_drop_url");
+                if (string.IsNullOrWhiteSpace(fileDropUrl))
+                    fileDropUrl = "https://money-api.bob217.ru/file-drop";
+
+                coverUrl = await service.UploadCoverAsync(fileDropUrl, fileDropKey, media.TempPreviewPath, cancellationToken);
+            }
+
             var id = await service.PublishReelAsync(
                 GetApiVersion(settings),
                 Required(settings, "instagram_user_id"),
@@ -80,7 +105,7 @@ public sealed class InstagramChannel(InstagramService service, ILogger<Instagram
                 caption,
                 !string.Equals(settings.GetValueOrDefault("share_to_feed"), "false", StringComparison.OrdinalIgnoreCase),
                 uploadProgress,
-                cancellationToken);
+                cancellationToken, coverUrl);
 
             logger.LogInformation("Reel опубликован в Instagram: {MediaId}", id);
             return new() { Id = id, Status = MediaStatusHelper.Ok() };
