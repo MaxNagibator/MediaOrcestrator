@@ -1,4 +1,4 @@
-﻿using MediaOrcestrator.Domain;
+using MediaOrcestrator.Domain;
 using MediaOrcestrator.Domain.Comments;
 using MediaOrcestrator.Domain.Merging;
 using MediaOrcestrator.Modules;
@@ -42,6 +42,16 @@ public partial class MainForm : Form
         _updateManager = updateManager;
 
         InitializeComponent();
+
+        var shorts = new ShortsControl(orcestrator, serviceProvider.GetRequiredService<ActionHolder>());
+        var shortsTab = new TabPage("Shorts");
+        shortsTab.Controls.Add(shorts);
+        uiMainTabControl.TabPages.Insert(2, shortsTab);
+        uiMainTabControl.Selected += (_, e) =>
+        {
+            if (e.TabPage == shortsTab)
+                shorts.Activate();
+        };
 
         _tasksTabBaseText = uiTasksTabPage.Text;
 
