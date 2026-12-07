@@ -1,4 +1,4 @@
-﻿using LiteDB;
+using LiteDB;
 using MediaOrcestrator.Modules;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
@@ -1029,6 +1029,22 @@ public class Orcestrator(
             throw;
         }
     }
+
+    public void DetachPublishedMedia(Media media, Source source)
+    {
+        var current = db.GetCollection<Media>("medias").FindById(media.Id)
+            ?? throw new InvalidOperationException("Медиа больше нет в базе оркестратора.");
+        var selectedLink = media.Sources.FirstOrDefault(link => link.SourceId == source.Id);
+        var currentLink = current.Sources.FirstOrDefault(link => link.SourceId == source.Id);
+        if (currentLink == null || currentLink.ExternalId != selectedLink?.ExternalId)
+            throw new InvalidOperationException("Связь с публикацией изменилась. Обновите список медиа.");
+
+        if (!current.Sources.Any(link => link.SourceId != source.Id && link.Status != MediaStatus.Skipped))
+            throw new InvalidOperationException("Для повторной загрузки нужен другой источник с этим медиа.");
+
+        CleanupMediaLinks(current, source.Id);
+    }
+
 
     public async Task DeleteMediaFromSourceAsync(Media media, Source source, CancellationToken cancellationToken = default)
     {

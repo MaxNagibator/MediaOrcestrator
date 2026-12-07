@@ -5,7 +5,7 @@ using System.Runtime.CompilerServices;
 namespace MediaOrcestrator.Instagram;
 
 public sealed class InstagramChannel(InstagramService service, ILogger<InstagramChannel> logger)
-    : ISourceType, IAuthenticatable
+    : ISourceType, IAuthenticatable, IExternalUriResolver
 {
     private const string DefaultApiVersion = "v27.0";
 
@@ -68,6 +68,11 @@ public sealed class InstagramChannel(InstagramService service, ILogger<Instagram
 
     public Uri? GetExternalUri(string externalId, Dictionary<string, string> settings)
         => null;
+
+    public Task<Uri> ResolveExternalUriAsync(string externalId, Dictionary<string, string> settings,
+        CancellationToken cancellationToken = default)
+        => service.GetPermalinkAsync(GetApiVersion(settings), externalId, Required(settings, "access_token"), cancellationToken);
+
 
     public async Task<UploadResult> UploadAsync(
         MediaDto media,

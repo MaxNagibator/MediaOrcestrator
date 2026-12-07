@@ -1,4 +1,4 @@
-﻿using MediaOrcestrator.Modules;
+using MediaOrcestrator.Modules;
 using System.Diagnostics;
 
 namespace MediaOrcestrator.Runner.MediaContextMenu.Actions;
@@ -23,6 +23,7 @@ internal sealed class OpenExternalAction : IMediaMenuAction
             }
 
             var uris = new List<Uri>();
+            var unresolvedIds = new List<string>();
 
             foreach (var media in selection.Items)
             {
@@ -42,42 +43,44 @@ internal sealed class OpenExternalAction : IMediaMenuAction
                 {
                     uris.Add(uri);
                 }
+                else if (source.Type is IExternalUriResolver)
+                {
+                    unresolvedIds.Add(link.ExternalId);
+                }
             }
 
-            if (uris.Count == 0)
+            var count = uris.Count + unresolvedIds.Count;
+            if (count == 0)
             {
                 continue;
             }
 
             var text = selection.IsBatch
-                ? $"Открыть в {source.TitleFull} ({uris.Count})"
+                ? $"Открыть в {source.TitleFull} ({count})"
                 : $"Открыть: {source.TitleFull}";
 
             yield return new(text, MenuIcons.Open)
             {
-                Execute = () => OpenAll(uris, ctx),
+                Execute = () => OpenAll(uris, unresolvedIds, source, ctx),
             };
         }
     }
 
-    private static Task OpenAll(IReadOnlyList<Uri> uris, MediaActionContext ctx)
+    private static async Task OpenAll(IReadOnlyList<Uri> uris, IReadOnlyList<string> unresolvedIds,
+        Domain.Source source, MediaActionContext ctx)
     {
-        if (uris.Count == 0)
-        {
-            return Task.CompletedTask;
-        }
-
-        if (uris.Count > ConfirmThreshold)
+        var count = uris.Count + unresolvedIds.Count;
+        if (count > ConfirmThreshold)
         {
             var confirm = MessageBox.Show(ctx.Ui.Owner,
-                $"Открыть {uris.Count} внешних ссылок в браузере?",
+                $"Открыть {count} внешних ссылок в браузере?",
                 "Подтверждение",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question);
 
             if (confirm != DialogResult.Yes)
             {
-                return Task.CompletedTask;
+                return;
             }
         }
 
@@ -86,6 +89,25 @@ internal sealed class OpenExternalAction : IMediaMenuAction
             Process.Start(new ProcessStartInfo(uri.ToString()) { UseShellExecute = true });
         }
 
-        return Task.CompletedTask;
+        if (source.Type is IExternalUriResolver resolver)
+        {
+            var errors = new List<string>();
+            foreach (var id in unresolvedIds)
+            {
+                try
+                {
+                    var uri = await resolver.ResolveExternalUriAsync(id, source.Settings);
+                    Process.Start(new ProcessStartInfo(uri.ToString()) { UseShellExecute = true });
+                }
+                catch (Exception ex)
+                {
+                    errors.Add(ex.Message);
+                }
+            }
+
+            if (errors.Count > 0)
+                MessageBox.Show(ctx.Ui.Owner, string.Join(Environment.NewLine, errors), "Не удалось открыть публикацию",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 }

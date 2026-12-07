@@ -8,6 +8,24 @@ public sealed class InstagramService(HttpClient httpClient, IOptions<InstagramOp
 {
     private readonly InstagramOptions _options = options.Value;
 
+    internal async Task<Uri> GetPermalinkAsync(
+        string apiVersion, string mediaId, string accessToken, CancellationToken cancellationToken)
+    {
+        var endpoint = $"https://graph.facebook.com/{apiVersion}/{Uri.EscapeDataString(mediaId)}?fields=permalink";
+        using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await httpClient.SendAsync(request, cancellationToken);
+        using var json = await ReadJsonAsync(response, "получение ссылки на Reel", cancellationToken);
+        if (!Uri.TryCreate(RequiredString(json.RootElement, "permalink"), UriKind.Absolute, out var uri) ||
+            uri.Scheme != Uri.UriSchemeHttps || uri.Host is not ("instagram.com" or "www.instagram.com"))
+        {
+            throw new InvalidOperationException("Meta вернула некорректную ссылку на Reel.");
+        }
+
+        return uri;
+    }
+
+
     public async Task<string> ValidateAccountAsync(
         string apiVersion,
         string instagramUserId,
