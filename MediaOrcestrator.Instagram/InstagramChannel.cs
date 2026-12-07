@@ -82,7 +82,12 @@ public sealed class InstagramChannel(InstagramService service, InstagramCoverVid
             if (!string.IsNullOrWhiteSpace(media.TempPreviewPath))
             {
                 temporaryPath = Path.Combine(Path.GetTempPath(), $"instagram-cover-{Guid.NewGuid():N}.mp4");
-                await coverVideo.CreateAsync(media.TempDataPath, media.TempPreviewPath, temporaryPath, cancellationToken);
+                var preview = media.TempPreviewPath;
+                var shortsPreview = Path.ChangeExtension(preview, ".shorts" + Path.GetExtension(preview));
+                if (File.Exists(shortsPreview))
+                    preview = shortsPreview;
+
+                await coverVideo.CreateAsync(media.TempDataPath, preview, temporaryPath, cancellationToken);
             }
 
 

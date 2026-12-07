@@ -13,8 +13,8 @@ public sealed class InstagramCoverVideo(IToolPathProvider tools)
 
         // Fit the cover to the source frame, then replace only frame zero.
         const string filter =
-            "[1:v][0:v]scale2ref=w=iw:h=ih:force_original_aspect_ratio=decrease[cover][video];" +
-            "[video]drawbox=color=black:t=fill:enable='eq(n,0)'[base];" +
+            "[1:v][0:v]scale=w=rw:h=rh:force_original_aspect_ratio=decrease[cover];" +
+            "[0:v]drawbox=color=black:t=fill:enable='eq(n,0)'[base];" +
             "[base][cover]overlay=x=(W-w)/2:y=(H-h)/2:enable='eq(n,0)'[out]";
         var start = new ProcessStartInfo(ffmpeg)
         {
