@@ -17,7 +17,7 @@ public sealed class InstagramService(HttpClient httpClient, IOptions<InstagramOp
         var uri = $"https://graph.facebook.com/{apiVersion}/{Uri.EscapeDataString(instagramUserId)}" +
                   $"?fields=id,username&access_token={Uri.EscapeDataString(accessToken)}";
         using var response = await httpClient.GetAsync(uri, cancellationToken);
-        using var json = await ReadJsonAsync(response, cancellationToken);
+        using var json = await ReadJsonAsync(response, "проверка аккаунта", cancellationToken);
         return json.RootElement.TryGetProperty("username", out var username)
             ? username.GetString() ?? instagramUserId
             : instagramUserId;
@@ -103,7 +103,7 @@ public sealed class InstagramService(HttpClient httpClient, IOptions<InstagramOp
         using var content = new FormUrlEncodedContent(fields);
         var uri = $"https://graph.facebook.com/{apiVersion}/{Uri.EscapeDataString(instagramUserId)}/media";
         using var response = await httpClient.PostAsync(uri, content, cancellationToken);
-        using var json = await ReadJsonAsync(response, cancellationToken);
+        using var json = await ReadJsonAsync(response, "создание контейнера Reel", cancellationToken);
         return RequiredString(json.RootElement, "id");
     }
 
@@ -134,7 +134,7 @@ public sealed class InstagramService(HttpClient httpClient, IOptions<InstagramOp
         request.Headers.TryAddWithoutValidation("X-Entity-Length", file.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
         using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        using var _ = await ReadJsonAsync(response, cancellationToken);
+        using var _ = await ReadJsonAsync(response, "отправка видео", cancellationToken);
         progress?.Report(1);
     }
 
@@ -150,7 +150,7 @@ public sealed class InstagramService(HttpClient httpClient, IOptions<InstagramOp
             var uri = $"https://graph.facebook.com/{apiVersion}/{Uri.EscapeDataString(containerId)}" +
                       $"?fields=status_code,status&access_token={Uri.EscapeDataString(accessToken)}";
             using var response = await httpClient.GetAsync(uri, cancellationToken);
-            using var json = await ReadJsonAsync(response, cancellationToken);
+            using var json = await ReadJsonAsync(response, "проверка обработки Reel", cancellationToken);
             var status = RequiredString(json.RootElement, "status_code");
 
             if (status is "FINISHED" or "PUBLISHED")
@@ -184,16 +184,17 @@ public sealed class InstagramService(HttpClient httpClient, IOptions<InstagramOp
         });
         var uri = $"https://graph.facebook.com/{apiVersion}/{Uri.EscapeDataString(instagramUserId)}/media_publish";
         using var response = await httpClient.PostAsync(uri, content, cancellationToken);
-        using var json = await ReadJsonAsync(response, cancellationToken);
+        using var json = await ReadJsonAsync(response, "публикация Reel", cancellationToken);
         return RequiredString(json.RootElement, "id");
     }
 
-    private static async Task<JsonDocument> ReadJsonAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    private static async Task<JsonDocument> ReadJsonAsync(HttpResponseMessage response, string stage, CancellationToken cancellationToken)
     {
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
             var message = body;
+            var details = new List<string> { $"HTTP {(int)response.StatusCode}" };
             try
             {
                 using var errorJson = JsonDocument.Parse(body);
@@ -201,13 +202,18 @@ public sealed class InstagramService(HttpClient httpClient, IOptions<InstagramOp
                     && error.TryGetProperty("message", out var errorMessage))
                 {
                     message = errorMessage.GetString() ?? body;
+                    foreach (var field in new[] { "code", "error_subcode", "fbtrace_id" })
+                    {
+                        if (error.TryGetProperty(field, out var value))
+                            details.Add($"{field}={value}");
+                    }
                 }
             }
             catch (JsonException)
             {
             }
 
-            throw new InstagramApiException(response.StatusCode, $"Instagram API: {message}");
+            throw new InstagramApiException(response.StatusCode, $"Instagram API ({stage}, {string.Join(", ", details)}): {message}");
         }
 
         try
