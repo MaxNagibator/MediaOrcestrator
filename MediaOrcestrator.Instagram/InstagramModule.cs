@@ -12,7 +12,8 @@ public sealed class InstagramModule : IPluginModule
         services.AddHttpClient<InstagramService>((sp, client) =>
         {
             client.Timeout = sp.GetRequiredService<IOptions<InstagramOptions>>().Value.UploadTimeout;
-        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        });
+        services.AddSingleton<InstagramCoverVideo>();
         services.AddSingleton<ISourceType, InstagramChannel>();
     }
 }

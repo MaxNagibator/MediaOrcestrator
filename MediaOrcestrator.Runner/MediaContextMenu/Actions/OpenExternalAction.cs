@@ -55,9 +55,10 @@ internal sealed class OpenExternalAction : IMediaMenuAction
                 continue;
             }
 
-            var text = selection.IsBatch
-                ? $"Открыть в {source.TitleFull} ({count})"
-                : $"Открыть: {source.TitleFull}";
+            var text = source.TypeId == "Instagram"
+                ? selection.IsBatch ? $"Открыть в Instagram ({count})" : "Открыть в Instagram"
+                : selection.IsBatch ? $"Открыть в {source.TitleFull} ({count})" : $"Открыть: {source.TitleFull}";
+
 
             yield return new(text, MenuIcons.Open)
             {

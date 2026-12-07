@@ -4,13 +4,14 @@ using System.Runtime.CompilerServices;
 
 namespace MediaOrcestrator.Instagram;
 
-public sealed class InstagramChannel(InstagramService service, ILogger<InstagramChannel> logger)
-    : ISourceType, IAuthenticatable, IExternalUriResolver
+public sealed class InstagramChannel(InstagramService service, InstagramCoverVideo coverVideo, ILogger<InstagramChannel> logger)
+    : ISourceType, IAuthenticatable, IExternalUriResolver, IToolConsumer
 {
     private const string DefaultApiVersion = "v27.0";
 
     public string Name => "Instagram";
     public SyncDirection ChannelType => SyncDirection.OnlyUpload;
+    public IReadOnlyList<ToolDescriptor> RequiredTools { get; } = [WellKnownTools.FFmpegDescriptor];
 
     public IEnumerable<SourceSettings> SettingsKeys { get; } =
     [
@@ -50,20 +51,6 @@ public sealed class InstagramChannel(InstagramService service, ILogger<Instagram
             IsRequired = true,
             DefaultValue = DefaultApiVersion,
         },
-        new()
-        {
-            Key = "file_drop_url",
-            Title = "Адрес File Drop для обложек",
-            DefaultValue = "https://money-api.bob217.ru/file-drop",
-        },
-        new()
-        {
-            Key = "file_drop_key",
-            Title = "Ключ File Drop",
-            Description = "Заполните, чтобы отправлять обложки Reels. Файл будет доступен по публичной ссылке.",
-            Type = SettingType.Secret,
-        },
-
     ];
 
     public Uri? GetExternalUri(string externalId, Dictionary<string, string> settings)
@@ -85,32 +72,29 @@ public sealed class InstagramChannel(InstagramService service, ILogger<Instagram
             throw new FileNotFoundException("Файл Reel не найден", media.TempDataPath);
         }
 
+        string? temporaryPath = null;
         try
         {
             var caption = BuildCaption(media);
             var uploadProgress = progress is null
                 ? null
                 : new Progress<double>(value => progress.Report(new UploadProgress(value * 100)));
-            Uri? coverUrl = null;
-            var fileDropKey = settings.GetValueOrDefault("file_drop_key");
-            if (!string.IsNullOrWhiteSpace(fileDropKey) && !string.IsNullOrWhiteSpace(media.TempPreviewPath))
+            if (!string.IsNullOrWhiteSpace(media.TempPreviewPath))
             {
-                var fileDropUrl = settings.GetValueOrDefault("file_drop_url");
-                if (string.IsNullOrWhiteSpace(fileDropUrl))
-                    fileDropUrl = "https://money-api.bob217.ru/file-drop";
-
-                coverUrl = await service.UploadCoverAsync(fileDropUrl, fileDropKey, media.TempPreviewPath, cancellationToken);
+                temporaryPath = Path.Combine(Path.GetTempPath(), $"instagram-cover-{Guid.NewGuid():N}.mp4");
+                await coverVideo.CreateAsync(media.TempDataPath, media.TempPreviewPath, temporaryPath, cancellationToken);
             }
+
 
             var id = await service.PublishReelAsync(
                 GetApiVersion(settings),
                 Required(settings, "instagram_user_id"),
                 Required(settings, "access_token"),
-                media.TempDataPath,
+                temporaryPath ?? media.TempDataPath,
                 caption,
                 !string.Equals(settings.GetValueOrDefault("share_to_feed"), "false", StringComparison.OrdinalIgnoreCase),
                 uploadProgress,
-                cancellationToken, coverUrl);
+                cancellationToken, useFirstFrame: temporaryPath != null);
 
             logger.LogInformation("Reel опубликован в Instagram: {MediaId}", id);
             return new() { Id = id, Status = MediaStatusHelper.Ok() };
@@ -124,6 +108,21 @@ public sealed class InstagramChannel(InstagramService service, ILogger<Instagram
             logger.LogError(ex, "Не удалось опубликовать Reel в Instagram");
             return new() { Status = MediaStatusHelper.GetById(MediaStatus.Error), Message = ex.Message };
         }
+        finally
+        {
+            if (temporaryPath != null)
+            {
+                try
+                {
+                    File.Delete(temporaryPath);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    logger.LogWarning(ex, "Не удалось удалить временный файл Reel: {Path}", temporaryPath);
+                }
+            }
+        }
+
     }
 
     public bool IsAuthenticated(Dictionary<string, string> settings)

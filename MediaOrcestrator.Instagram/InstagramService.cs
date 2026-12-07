@@ -41,45 +41,6 @@ public sealed class InstagramService(HttpClient httpClient, IOptions<InstagramOp
             : instagramUserId;
     }
 
-    internal async Task<Uri> UploadCoverAsync(
-        string uploadUrl, string key, string filePath, CancellationToken cancellationToken)
-    {
-        if (!Uri.TryCreate(uploadUrl, UriKind.Absolute, out var endpoint) ||
-            endpoint.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(endpoint.UserInfo))
-        {
-            throw new InvalidOperationException("Укажите HTTPS-адрес загрузки File Drop.");
-        }
-
-        if (Path.GetExtension(filePath).ToLowerInvariant() is not (".jpg" or ".jpeg"))
-            throw new InvalidOperationException("Обложка Reel должна быть в формате JPEG.");
-
-        await using var stream = File.OpenRead(filePath);
-        using var form = new MultipartFormDataContent();
-        var image = new StreamContent(stream);
-        image.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
-        form.Add(image, "file", Path.GetFileName(filePath));
-
-        using var request = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = form };
-        request.Headers.Add("X-Auth-Header", key);
-        using var response = await httpClient.SendAsync(request, cancellationToken);
-        if (!response.IsSuccessStatusCode)
-            throw new InvalidOperationException($"File Drop не принял обложку (HTTP {(int)response.StatusCode}).");
-
-        using var json = await JsonDocument.ParseAsync(
-            await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
-        if (!json.RootElement.TryGetProperty("publicUrl", out var value) ||
-            value.ValueKind != JsonValueKind.String ||
-            string.IsNullOrWhiteSpace(value.GetString()) ||
-            !Uri.TryCreate(endpoint, value.GetString(), out var publicUrl) ||
-            publicUrl.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(publicUrl.UserInfo))
-        {
-            throw new InvalidOperationException("File Drop не вернул публичную HTTPS-ссылку на обложку.");
-        }
-
-        return publicUrl;
-    }
-
-
     public async Task<string> PublishReelAsync(
         string apiVersion,
         string instagramUserId,
@@ -88,10 +49,10 @@ public sealed class InstagramService(HttpClient httpClient, IOptions<InstagramOp
         string caption,
         bool shareToFeed,
         IProgress<double>? progress,
-        CancellationToken cancellationToken, Uri? coverUrl = null)
+        CancellationToken cancellationToken, bool useFirstFrame = false)
     {
         var containerId = await CreateContainerAsync(
-            apiVersion, instagramUserId, accessToken, caption, shareToFeed, coverUrl, cancellationToken);
+            apiVersion, instagramUserId, accessToken, caption, shareToFeed, useFirstFrame, cancellationToken);
 
         await UploadFileAsync(apiVersion, containerId, accessToken, filePath, progress, cancellationToken);
         await WaitUntilReadyAsync(apiVersion, containerId, accessToken, cancellationToken);
@@ -104,7 +65,7 @@ public sealed class InstagramService(HttpClient httpClient, IOptions<InstagramOp
         string accessToken,
         string caption,
         bool shareToFeed,
-        Uri? coverUrl,
+        bool useFirstFrame,
         CancellationToken cancellationToken)
     {
         var fields = new Dictionary<string, string>
@@ -115,8 +76,8 @@ public sealed class InstagramService(HttpClient httpClient, IOptions<InstagramOp
             ["share_to_feed"] = shareToFeed ? "true" : "false",
             ["access_token"] = accessToken,
         };
-        if (coverUrl != null)
-            fields["cover_url"] = coverUrl.AbsoluteUri;
+        if (useFirstFrame)
+            fields["thumb_offset"] = "0";
 
         using var content = new FormUrlEncodedContent(fields);
         var uri = $"https://graph.facebook.com/{apiVersion}/{Uri.EscapeDataString(instagramUserId)}/media";

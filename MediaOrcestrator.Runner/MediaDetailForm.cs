@@ -1,4 +1,4 @@
-﻿using MediaOrcestrator.Domain;
+using MediaOrcestrator.Domain;
 using MediaOrcestrator.Domain.Comments;
 using MediaOrcestrator.Modules;
 using Microsoft.Extensions.Logging;
@@ -534,27 +534,42 @@ public partial class MediaDetailForm : Form
             {
                 var linkMetadata = media.Metadata.ForSource(source.Id);
                 var uri = source.Type.GetExternalUri(sourceLink.ExternalId, source.Settings, linkMetadata);
-                if (uri != null)
+                var resolver = source.Type as IExternalUriResolver;
+                if (uri != null || resolver != null)
                 {
                     var linkLabel = new LinkLabel
                     {
-                        Text = "Открыть",
+                        Text = source.TypeId == "Instagram" ? "Открыть в Instagram" : "Открыть",
                         Font = _regularFont,
                         AutoSize = true,
                         Padding = new(2),
                     };
 
-                    linkLabel.LinkClicked += (_, _) =>
+                    linkLabel.LinkClicked += async (_, _) =>
                     {
-                        Process.Start(new ProcessStartInfo(uri.ToString())
+                        linkLabel.Enabled = false;
+                        try
                         {
-                            UseShellExecute = true,
-                        });
+                            var target = uri ?? await resolver!.ResolveExternalUriAsync(sourceLink.ExternalId, source.Settings);
+                            Process.Start(new ProcessStartInfo(target.AbsoluteUri) { UseShellExecute = true });
+                        }
+                        catch (Exception ex)
+                        {
+                            if (!IsDisposed)
+                                MessageBox.Show(this, ex.Message, "Не удалось открыть публикацию",
+                                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        }
+                        finally
+                        {
+                            if (!linkLabel.IsDisposed)
+                                linkLabel.Enabled = true;
+                        }
                     };
 
                     innerFlow.Controls.Add(linkLabel);
                 }
             }
+
 
             innerFlow.ResumeLayout(false);
             groupBox.Controls.Add(innerFlow);
