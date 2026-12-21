@@ -19,12 +19,13 @@ public sealed class TelegramService : IDisposable
         string phoneNumber,
         string sessionPath,
         TelegramOptions options,
-        ILogger<TelegramService> logger)
+        ILogger<TelegramService> logger,
+        string? socks5Proxy = null)
     {
         _logger = logger;
         _options = options;
         _phoneNumber = phoneNumber;
-        _client = new(apiId, apiHash, sessionPath);
+        _client = TelegramConnection.CreateClient(apiId, apiHash, sessionPath, socks5Proxy);
     }
 
     public async Task ConnectAsync(CancellationToken cancellationToken = default)

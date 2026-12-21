@@ -459,6 +459,7 @@ public partial class SourceSettingsForm : Form
         }
         catch (Exception ex)
         {
+            _logger?.LogError(ex, "Ошибка авторизации источника {SourceType}", _sourceType?.Name);
             MessageBox.Show($"Ошибка авторизации: {ex.Message}", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally

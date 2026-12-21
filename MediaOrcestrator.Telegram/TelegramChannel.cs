@@ -59,6 +59,12 @@ public sealed class TelegramChannel(
         },
         new()
         {
+            Key = "socks5_proxy",
+            Title = "SOCKS5-прокси",
+            Description = "Например, socks5://127.0.0.1:10808. Прокси без авторизации. Пустое значение — прямое подключение",
+        },
+        new()
+        {
             Key = "speed_limit",
             IsRequired = false,
             Title = "ограничение скорости скачивания (Мбит/с)",
@@ -318,7 +324,8 @@ public sealed class TelegramChannel(
         var phoneNumber = settings["phone_number"];
         var sessionPath = GetSessionPath(settings);
 
-        await using (var client = new Client(apiId, apiHash, sessionPath))
+        var socks5Proxy = settings.GetValueOrDefault("socks5_proxy")?.Trim();
+        await using (var client = TelegramConnection.CreateClient(apiId, apiHash, sessionPath, socks5Proxy))
         {
             while (client.User == null)
             {
@@ -488,7 +495,8 @@ public sealed class TelegramChannel(
         var apiHash = settings["api_hash"];
         var phoneNumber = settings["phone_number"];
 
-        if (TryGetMatchingCached(sessionPath, apiId, apiHash, phoneNumber, out var cached))
+        var socks5Proxy = settings.GetValueOrDefault("socks5_proxy")?.Trim();
+        if (TryGetMatchingCached(sessionPath, apiId, apiHash, phoneNumber, socks5Proxy, out var cached))
         {
             return cached.Service;
         }
@@ -497,7 +505,7 @@ public sealed class TelegramChannel(
 
         try
         {
-            if (TryGetMatchingCached(sessionPath, apiId, apiHash, phoneNumber, out cached))
+            if (TryGetMatchingCached(sessionPath, apiId, apiHash, phoneNumber, socks5Proxy, out cached))
             {
                 return cached.Service;
             }
@@ -507,7 +515,7 @@ public sealed class TelegramChannel(
                 stale.Service.Dispose();
             }
 
-            var service = telegramServiceFactory.Create(apiId, apiHash, phoneNumber, sessionPath);
+            var service = telegramServiceFactory.Create(apiId, apiHash, phoneNumber, sessionPath, socks5Proxy);
 
             try
             {
@@ -519,7 +527,7 @@ public sealed class TelegramChannel(
                 throw;
             }
 
-            _serviceCache[sessionPath] = new(service, apiId, apiHash, phoneNumber);
+            _serviceCache[sessionPath] = new(service, apiId, apiHash, phoneNumber, socks5Proxy);
             return service;
         }
         finally
@@ -533,12 +541,14 @@ public sealed class TelegramChannel(
         int apiId,
         string apiHash,
         string phoneNumber,
+        string? socks5Proxy,
         [NotNullWhen(true)] out CachedService? cached)
     {
         if (_serviceCache.TryGetValue(sessionPath, out var existing)
             && existing.ApiId == apiId
             && existing.ApiHash == apiHash
-            && existing.PhoneNumber == phoneNumber)
+            && existing.PhoneNumber == phoneNumber
+            && existing.Socks5Proxy == socks5Proxy)
         {
             cached = existing;
             return true;
@@ -609,7 +619,7 @@ public sealed class TelegramChannel(
         }
     }
 
-    private sealed record CachedService(TelegramService Service, int ApiId, string ApiHash, string PhoneNumber);
+    private sealed record CachedService(TelegramService Service, int ApiId, string ApiHash, string PhoneNumber, string? Socks5Proxy);
 }
 
 public record VideoInfo
