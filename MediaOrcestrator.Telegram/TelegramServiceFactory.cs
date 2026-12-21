@@ -9,7 +9,8 @@ public interface ITelegramServiceFactory
         int apiId,
         string apiHash,
         string phoneNumber,
-        string sessionPath);
+        string sessionPath,
+        string? socks5Proxy = null);
 }
 
 public sealed class TelegramServiceFactory(
@@ -21,8 +22,9 @@ public sealed class TelegramServiceFactory(
         int apiId,
         string apiHash,
         string phoneNumber,
-        string sessionPath)
+        string sessionPath,
+        string? socks5Proxy = null)
     {
-        return new(apiId, apiHash, phoneNumber, sessionPath, options.Value, logger);
+        return new(apiId, apiHash, phoneNumber, sessionPath, options.Value, logger, socks5Proxy);
     }
 }

@@ -1,4 +1,4 @@
-﻿using MediaOrcestrator.Modules;
+using MediaOrcestrator.Modules;
 using Microsoft.Extensions.Logging;
 using System.Runtime.CompilerServices;
 using YoutubeExplode;
@@ -14,19 +14,20 @@ internal sealed class YoutubeExplodeReadService(
     IHttpClientFactory httpClientFactory,
     ILogger<YoutubeExplodeReadService> logger)
 {
-    private readonly YoutubeClient _client = new(httpClientFactory.CreateClient(YoutubeServiceFactory.ApiClientName));
-
     public async Task<string?> GetChannelIdAsync(
         string channelUrl,
         CancellationToken cancellationToken)
     {
+        using var httpClient = httpClientFactory.CreateClient(YoutubeServiceFactory.ApiClientName);
+        var client = new YoutubeClient(httpClient);
+
         logger.ResolvingChannel(channelUrl);
 
         var channel = await ChannelUrlResolver.ResolveAsync<Channel>(channelUrl,
-            async id => await _client.Channels.GetAsync(new(id), cancellationToken),
-            async slug => await _client.Channels.GetBySlugAsync(new(slug), cancellationToken),
-            async handle => await _client.Channels.GetByHandleAsync(new(handle), cancellationToken),
-            async userName => await _client.Channels.GetByUserAsync(new(userName), cancellationToken));
+            async id => await client.Channels.GetAsync(new(id), cancellationToken),
+            async slug => await client.Channels.GetBySlugAsync(new(slug), cancellationToken),
+            async handle => await client.Channels.GetByHandleAsync(new(handle), cancellationToken),
+            async userName => await client.Channels.GetByUserAsync(new(userName), cancellationToken));
 
         if (channel is not null)
         {
@@ -48,7 +49,10 @@ internal sealed class YoutubeExplodeReadService(
             ? await GetStreamIdsAsync(channelId, streamsFallback, cancellationToken)
             : new HashSet<string>();
 
-        var uploads = _client.Channels.GetUploadsAsync(new(channelId), cancellationToken);
+        using var httpClient = httpClientFactory.CreateClient(YoutubeServiceFactory.ApiClientName);
+        var client = new YoutubeClient(httpClient);
+
+        var uploads = client.Channels.GetUploadsAsync(new(channelId), cancellationToken);
 
         await foreach (var video in uploads)
         {
@@ -60,7 +64,7 @@ internal sealed class YoutubeExplodeReadService(
             }
             else if (isFull)
             {
-                var fullVideo = await _client.Videos.GetAsync(video.Id, cancellationToken);
+                var fullVideo = await client.Videos.GetAsync(video.Id, cancellationToken);
                 yield return CreateFullMediaDto(fullVideo);
             }
             else
@@ -75,12 +79,15 @@ internal sealed class YoutubeExplodeReadService(
         IYoutubeChannelStreamsReader streamsFallback,
         CancellationToken cancellationToken)
     {
+        using var httpClient = httpClientFactory.CreateClient(YoutubeServiceFactory.ApiClientName);
+        var client = new YoutubeClient(httpClient);
+
         var streamsPlaylistId = new PlaylistId("UULV" + channelId[2..]);
         var streamIds = new HashSet<string>(StringComparer.Ordinal);
 
         try
         {
-            await foreach (var video in _client.Playlists.GetVideosAsync(streamsPlaylistId, cancellationToken))
+            await foreach (var video in client.Playlists.GetVideosAsync(streamsPlaylistId, cancellationToken))
             {
                 streamIds.Add(video.Id.Value);
             }
@@ -98,7 +105,10 @@ internal sealed class YoutubeExplodeReadService(
         string videoId,
         CancellationToken cancellationToken)
     {
-        var video = await _client.Videos.GetAsync(videoId, cancellationToken);
+        using var httpClient = httpClientFactory.CreateClient(YoutubeServiceFactory.ApiClientName);
+        var client = new YoutubeClient(httpClient);
+
+        var video = await client.Videos.GetAsync(videoId, cancellationToken);
         return video is not null ? CreateFullMediaDto(video) : null;
     }
 

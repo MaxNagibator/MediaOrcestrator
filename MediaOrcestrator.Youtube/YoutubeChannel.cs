@@ -1,4 +1,4 @@
-﻿using Google.Apis.Auth.OAuth2;
+using Google.Apis.Auth.OAuth2;
 using Google.Apis.Util.Store;
 using Google.Apis.YouTube.v3;
 using MediaOrcestrator.Modules;
@@ -731,7 +731,7 @@ internal sealed class YoutubeChannel(
 
         var lastWriteUtc = GetTokenDirMtime(tokenDir);
 
-        if (_serviceCache.TryGetValue(tokenDir, out var cached) && cached.LastWriteUtc == lastWriteUtc)
+        if (_serviceCache.TryGetValue(tokenDir, out var cached) && cached.IsCurrent(lastWriteUtc))
         {
             return cached;
         }
@@ -742,7 +742,7 @@ internal sealed class YoutubeChannel(
         {
             lastWriteUtc = GetTokenDirMtime(tokenDir);
 
-            if (_serviceCache.TryGetValue(tokenDir, out cached) && cached.LastWriteUtc == lastWriteUtc)
+            if (_serviceCache.TryGetValue(tokenDir, out cached) && cached.IsCurrent(lastWriteUtc))
             {
                 return cached;
             }
@@ -840,7 +840,12 @@ internal sealed class YoutubeChannel(
 
         public YouTubeService Service { get; } = service;
 
-        public DateTime LastWriteUtc { get; } = lastWriteUtc;
+        private static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(30);
+        private readonly long _createdAt = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        public bool IsCurrent(DateTime tokenLastWriteUtc) =>
+            lastWriteUtc == tokenLastWriteUtc &&
+            System.Diagnostics.Stopwatch.GetElapsedTime(_createdAt) < CacheLifetime;
 
         public bool TryAcquire()
         {
