@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Text.Json;
 using MediaOrcestrator.Domain;
 using MediaOrcestrator.Modules;
@@ -20,6 +20,9 @@ internal sealed class ShortsControl : UserControl
     private readonly Button _refresh = new() { Text = "Обновить", AutoSize = true };
     private readonly Button _browse = new() { Text = "Папка…", AutoSize = true };
     private readonly LinkLabel _link = new() { Text = "Открыть на YouTube", AutoSize = true, Enabled = false };
+    private readonly Button _clear = new() { Text = "Очистить данные", AutoSize = true };
+    private readonly LinkLabel _reveal = new() { Text = "Перейти в папку", AutoSize = true, Anchor = AnchorStyles.None };
+    private readonly ContextMenuStrip _menu = new();
     private readonly Label _status = new() { AutoSize = true };
     private readonly PictureBox _preview = new() { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom };
     private readonly DataGridView _list = new()
@@ -28,7 +31,7 @@ internal sealed class ShortsControl : UserControl
         ReadOnly = true,
         AllowUserToAddRows = false,
         AllowUserToDeleteRows = false,
-        MultiSelect = false,
+        MultiSelect = true,
         SelectionMode = DataGridViewSelectionMode.FullRowSelect,
         RowHeadersVisible = false,
         AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
@@ -46,14 +49,19 @@ internal sealed class ShortsControl : UserControl
         var toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new(6) };
         toolbar.Controls.AddRange([_folder, _browse, _refresh, _channel,
             new Label { Text = "Дата публикации (местная)", AutoSize = true, Margin = new(8, 7, 0, 0) },
-            _date, _upload, _link]);
+            _date, _upload, _clear, _link]);
         var footer = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new(6) };
         footer.Controls.Add(_status);
         var content = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
         content.ColumnStyles.Add(new(SizeType.Percent, 72));
         content.ColumnStyles.Add(new(SizeType.Percent, 28));
         content.Controls.Add(_list, 0, 0);
-        content.Controls.Add(_preview, 1, 0);
+        var details = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        details.RowStyles.Add(new(SizeType.Percent, 100));
+        details.RowStyles.Add(new(SizeType.AutoSize));
+        details.Controls.Add(_preview, 0, 0);
+        details.Controls.Add(_reveal, 0, 1);
+        content.Controls.Add(details, 1, 0);
         Controls.Add(content);
         Controls.Add(footer);
         Controls.Add(toolbar);
@@ -63,6 +71,37 @@ internal sealed class ShortsControl : UserControl
         _list.Columns.Add("status", "Загрузка");
         _list.Columns.Add("date", "План публикации");
         _date.Value = DateTime.Now.AddDays(1);
+        var archive = _menu.Items.Add("Переместить в архив", null, (_, _) => ApplyToSelection(archive: true));
+        _menu.Opening += (_, _) => archive.Enabled = CanModify(SelectedItems());
+        _list.CellMouseDown += (_, e) =>
+        {
+            if (e.Button != MouseButtons.Right || e.RowIndex < 0 || e.ColumnIndex < 0)
+                return;
+
+            var row = _list.Rows[e.RowIndex];
+            if (!row.Selected)
+            {
+                _list.ClearSelection();
+                _list.CurrentCell = row.Cells[e.ColumnIndex];
+                row.Selected = true;
+            }
+        };
+        _list.ContextMenuStrip = _menu;
+        _clear.Click += (_, _) => ApplyToSelection(archive: false);
+        _reveal.LinkClicked += (_, _) =>
+        {
+            if (Selected is not { } item)
+                return;
+
+            try
+            {
+                Process.Start("explorer.exe", $"/select,\"{item.Path}\"");
+            }
+            catch (Exception ex)
+            {
+                _status.Text = ex.Message;
+            }
+        };
         _list.SelectionChanged += (_, _) => ShowSelection();
         _channel.SelectedIndexChanged += (_, _) => UpdateButtons();
         _refresh.Click += (_, _) => RefreshList();
@@ -80,9 +119,78 @@ internal sealed class ShortsControl : UserControl
         UpdateButtons();
     }
 
-    private ShortRow? Selected => _list.SelectedRows.Count > 0
+    private ShortRow? Selected => _list.SelectedRows.Count == 1
         ? _list.SelectedRows[0].Tag as ShortRow
         : null;
+
+    private ShortRow[] SelectedItems() =>
+        _list.SelectedRows.Cast<DataGridViewRow>().Select(row => row.Tag).OfType<ShortRow>().ToArray();
+
+    private static bool CanModify(ShortRow[] items) =>
+        items.Length > 0 && items.All(item => item.QueueStatus == null);
+
+    private void ApplyToSelection(bool archive)
+    {
+        var items = SelectedItems();
+        if (!CanModify(items))
+            return;
+
+        if (!archive && MessageBox.Show(this,
+                $"Удалить .upload.txt у выбранных роликов ({items.Length})? Видео останутся на YouTube.",
+                "Очистить данные", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            return;
+
+        var errors = new List<string>();
+        foreach (var item in items)
+        {
+            try
+            {
+                if (archive)
+                    MoveToArchive(item);
+                else
+                    File.Delete(item.UploadPath);
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{Path.GetFileName(item.Path)} — {ex.Message}");
+            }
+        }
+
+        RefreshList();
+        if (errors.Count > 0)
+            MessageBox.Show(this, string.Join(Environment.NewLine, errors), "Ошибки обработки",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    }
+
+    private static void MoveToArchive(ShortRow item)
+    {
+        var folder = Path.Combine(Path.GetDirectoryName(item.Path)!, "archive");
+        Directory.CreateDirectory(folder);
+        string[] paths = [item.Path, item.Path + ".data.txt", item.Path + ".preview.jpg", item.UploadPath];
+        var moved = new Stack<(string Source, string Target)>();
+        try
+        {
+            foreach (var source in paths)
+            {
+                var target = Path.Combine(folder, Path.GetFileName(source));
+                if (File.Exists(target))
+                    throw new IOException($"В архиве уже есть {Path.GetFileName(target)}.");
+
+                if (source != item.Path && !File.Exists(source))
+                    continue;
+
+                File.Move(source, target);
+                moved.Push((source, target));
+            }
+        }
+        catch
+        {
+            while (moved.TryPop(out var file))
+                File.Move(file.Target, file.Source);
+            throw;
+        }
+    }
 
     public void Activate()
     {
@@ -113,7 +221,7 @@ internal sealed class ShortsControl : UserControl
                 row.Tag = item;
                 UpdateRow(row, item);
                 if (path == selectedPath)
-                    row.Selected = true;
+                    _list.CurrentCell = row.Cells[0];
             }
 
             _status.Text = channels.Length == 0 ? "Добавьте YouTube-канал в настройках источников." :
@@ -189,6 +297,9 @@ internal sealed class ShortsControl : UserControl
 
     private void UpdateButtons()
     {
+        var items = SelectedItems();
+        _clear.Enabled = CanModify(items) && items.Any(item => File.Exists(item.UploadPath));
+        _reveal.Enabled = Selected != null;
         _upload.Enabled = Selected is { Error: null, Upload: null, QueueStatus: null } && _channel.SelectedItem is Source;
         _date.Enabled = Selected is { Upload: null, QueueStatus: null };
         _link.Enabled = Selected?.Upload?.YoutubeUrl != null;
@@ -323,7 +434,10 @@ internal sealed class ShortsControl : UserControl
     protected override void Dispose(bool disposing)
     {
         if (disposing)
+        {
+            _menu.Dispose();
             _preview.Image?.Dispose();
+        }
         base.Dispose(disposing);
     }
 
